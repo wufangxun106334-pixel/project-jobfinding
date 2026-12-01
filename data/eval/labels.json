@@ -1,0 +1,8 @@
+{
+  "_note": "SAMPLE labels for the demo data. Replace with your own 30 hand-labelled (CV, JD) judgements. relevant = jobs you would actually apply to with this CV.",
+  "labels": [
+    {"cv_id": "cv-ml", "relevant": ["ml-engineer-acme", "llm-engineer-nova", "data-scientist-healthx", "nlp-research-lingua"]},
+    {"cv_id": "cv-analyst", "relevant": ["data-analyst-greenbank", "data-scientist-healthx"]},
+    {"cv_id": "cv-swe", "relevant": ["backend-dev-shipit", "devops-cloudco"]}
+  ]
+}

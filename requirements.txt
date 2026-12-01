@@ -1,0 +1,12 @@
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pydantic>=2.7
+pydantic-settings>=2.3
+psycopg[binary]>=3.2
+pgvector>=0.3
+pyyaml>=6.0
+numpy>=1.26
+langchain-text-splitters>=0.3
+langchain-openai>=0.2
+anthropic[bedrock]>=0.70
+openai>=1.40
