@@ -10,8 +10,12 @@ CV = "Python PyTorch NLP LLM fine-tuning machine learning, built RAG with pgvect
 
 
 def test_health(client):
-    body = client.get("/health").json()
+    res = client.get("/health")
+    assert res.status_code == 200
+    body = res.json()
     assert body["status"] == "ok"
+    assert body["db"] == "ok"
+    assert body["service"] == "jobfinding-rag-matcher"
     assert "reranker" in body
 
 

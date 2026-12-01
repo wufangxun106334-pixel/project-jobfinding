@@ -13,8 +13,22 @@ case "$1" in
   start)
     docker compose up -d db
     until docker compose exec -T db pg_isready -U postgres >/dev/null 2>&1; do sleep 1; done
-    nohup .venv/bin/uvicorn app.main:app --port 8000 > /tmp/jf-api.log 2>&1 &
-    echo $! > /tmp/jf-api.pid; sleep 2; curl -s localhost:8000/health; echo ;;
+    if [ -f /tmp/jf-api.pid ] && kill -0 "$(cat /tmp/jf-api.pid)" 2>/dev/null; then
+      echo "API already running (pid $(cat /tmp/jf-api.pid))"
+    else
+      nohup .venv/bin/uvicorn app.main:app --port 8000 > /tmp/jf-api.log 2>&1 &
+      echo $! > /tmp/jf-api.pid
+    fi
+    i=0
+    until curl -sf localhost:8000/health; do
+      i=$((i + 1))
+      if [ "$i" -ge 20 ]; then
+        echo "\nAPI failed to become healthy (check /tmp/jf-api.log)" >&2
+        exit 1
+      fi
+      sleep 0.5
+    done
+    echo ;;
   new)
     [ -n "$2" ] || { echo "usage: jf.sh new <id>"; exit 1; }
     f="data/jds/$2.md"; [ -e "$f" ] && { echo "exists: $f"; exit 1; }

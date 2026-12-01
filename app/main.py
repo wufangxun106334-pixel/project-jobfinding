@@ -2,6 +2,8 @@ from contextlib import asynccontextmanager
 import logging
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import JSONResponse
+import psycopg
 
 from app import llm
 from app.config import get_settings
@@ -31,14 +33,24 @@ app = FastAPI(title="JobFinding RAG Matcher", version="0.2.0", lifespan=lifespan
 
 
 @app.get("/health")
-def health() -> dict:
+def health():
     s = get_settings()
-    return {
-        "status": "ok",
+    payload = {
+        "service": "jobfinding-rag-matcher",
         "embedding": s.embedding_provider,
         "reranker": s.reranker_provider,
         "llm": s.llm_provider,
     }
+    try:
+        with psycopg.connect(s.database_url, connect_timeout=2) as conn:
+            conn.execute("SELECT 1").fetchone()
+    except Exception as exc:
+        err_line = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
+        return JSONResponse(
+            status_code=503,
+            content={"status": "degraded", "db": "error", "db_error": err_line, **payload},
+        )
+    return {"status": "ok", "db": "ok", **payload}
 
 
 @app.get("/jobs", response_model=list[JobSummary])

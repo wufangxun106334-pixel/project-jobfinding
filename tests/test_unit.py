@@ -254,3 +254,90 @@ def test_fake_explain_cpp_and_verdict():
     out = llm.fake_explain("Experienced in C++, C#, Python, and Linux.", [m])
     assert set(out[0].matched_skills) == {"c++", "c#", "python"}
     assert out[0].apply_verdict == "Strong Apply"
+
+
+def test_health_returns_503_when_db_down(monkeypatch):
+    import psycopg
+    from fastapi.testclient import TestClient
+
+    from app import main as app_main
+
+    def fail_connect(*_, **__):
+        raise psycopg.OperationalError("connection refused")
+
+    monkeypatch.setattr(app_main, "ensure_schema", lambda: None)
+    monkeypatch.setattr(app_main.psycopg, "connect", fail_connect)
+    with TestClient(app_main.app) as c:
+        res = c.get("/health")
+    assert res.status_code == 503
+    body = res.json()
+    assert body["status"] == "degraded"
+    assert body["db"] == "error"
+    assert body["service"] == "jobfinding-rag-matcher"
+
+
+def test_claude_hook_probe_health_states(monkeypatch):
+    import importlib.util
+    import io
+    import json
+    import urllib.error
+
+    spec = importlib.util.spec_from_file_location("claude_hook", ROOT / "scripts/claude_hook.py")
+    hook = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(hook)
+
+    class _FakeResp:
+        def __init__(self, status: int, body: dict):
+            self.status = status
+            self._raw = json.dumps(body).encode("utf-8")
+
+        def read(self):
+            return self._raw
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    # 1. ok + db ok -> "ok"
+    monkeypatch.setattr(
+        hook.urllib.request,
+        "urlopen",
+        lambda *a, **kw: _FakeResp(200, {"service": "jobfinding-rag-matcher", "status": "ok", "db": "ok"}),
+    )
+    state, _ = hook.probe_health()
+    assert state == "ok"
+
+    # 2. 503 degraded from our service -> "db_down"
+    def raise_503(*a, **kw):
+        raise urllib.error.HTTPError(
+            "http://localhost:8000/health",
+            503,
+            "Service Unavailable",
+            None,
+            io.BytesIO(json.dumps({"service": "jobfinding-rag-matcher", "status": "degraded", "db": "error"}).encode()),
+        )
+
+    monkeypatch.setattr(hook.urllib.request, "urlopen", raise_503)
+    state, _ = hook.probe_health()
+    assert state == "db_down"
+
+    # 3. Foreign service occupying port 8000 -> "foreign" and ensure_up returns error
+    monkeypatch.setattr(
+        hook.urllib.request,
+        "urlopen",
+        lambda *a, **kw: _FakeResp(200, {"status": "ok"}),
+    )
+    state, _ = hook.probe_health()
+    assert state == "foreign"
+    err = hook.ensure_up()
+    assert err is not None and "another service" in err
+
+    # 4. Connection refused -> "down"
+    def raise_conn_err(*a, **kw):
+        raise urllib.error.URLError("connection refused")
+
+    monkeypatch.setattr(hook.urllib.request, "urlopen", raise_conn_err)
+    state, _ = hook.probe_health()
+    assert state == "down"
