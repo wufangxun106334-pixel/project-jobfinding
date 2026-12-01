@@ -1,10 +1,11 @@
 #!/bin/zsh
 # Daily job-hunt helper for the RAG matcher.
-#   scripts/jf.sh start                 start db + API (http://localhost:8000/docs)
-#   scripts/jf.sh new <id>              create data/jds/<id>.md from template, then paste the JD in
-#   scripts/jf.sh ingest                (re)embed all JDs (upsert, safe to rerun)
-#   scripts/jf.sh match <cv.pdf> [k]    top-k JDs + LLM explanation for a CV PDF
-#   scripts/jf.sh stop                  stop API and db
+#   scripts/jf.sh start                        start db + API (http://localhost:8000/docs)
+#   scripts/jf.sh new <id>                     create data/jds/<id>.md from template, then paste the JD in
+#   scripts/jf.sh ingest                       (re)embed all JDs (upsert, safe to rerun)
+#   scripts/jf.sh match <cv.md|txt|pdf> [k] [rerank]  top-k JDs + LLM diagnosis (rerank: true|false, default true)
+#   scripts/jf.sh status <job_id> <status>     mark job status (new|saved|applied|oa|interview|rejected|skipped|offer)
+#   scripts/jf.sh stop                         stop API and db
 set -e
 cd "${0:A:h}/.."
 PY=.venv/bin/python
@@ -15,12 +16,14 @@ case "$1" in
     nohup .venv/bin/uvicorn app.main:app --port 8000 > /tmp/jf-api.log 2>&1 &
     echo $! > /tmp/jf-api.pid; sleep 2; curl -s localhost:8000/health; echo ;;
   new)
+    [ -n "$2" ] || { echo "usage: jf.sh new <id>"; exit 1; }
     f="data/jds/$2.md"; [ -e "$f" ] && { echo "exists: $f"; exit 1; }
     cat > "$f" <<T
 ---
 id: $2
-title: 
+title: $2
 company: 
+location: 
 deadline: 
 url: 
 source: 
@@ -32,12 +35,32 @@ T
   ingest)
     $PY -m app.ingest data/jds ;;
   match)
-    [ -f "$2" ] || { echo "usage: jf.sh match <cv.pdf> [k]"; exit 1; }
-    pdftotext -layout "$2" - | $PY -c 'import json,sys;print(json.dumps({"cv_text":sys.stdin.read(),"k":int(sys.argv[1])}))' "${3:-5}" \
-      | curl -s localhost:8000/match/explain -H 'content-type: application/json' -d @- \
+    [ -f "$2" ] || { echo "usage: jf.sh match <cv.md|txt|pdf> [k] [rerank]"; exit 1; }
+    k="${3:-5}"
+    rerank="${4:-true}"
+    case "$2" in
+      *.md|*.txt)
+        cv_stream() { cat "$1"; } ;;
+      *.pdf)
+        command -v pdftotext >/dev/null 2>&1 || { echo "pdftotext not found; install poppler or pass a .md/.txt CV" >&2; exit 1; }
+        cv_stream() { pdftotext -layout "$1" -; } ;;
+      *)
+        echo "unsupported CV format: $2 (expected .md, .txt, or .pdf)" >&2; exit 1 ;;
+    esac
+    cv_stream "$2" | $PY -c 'import json,sys;print(json.dumps({"cv_text":sys.stdin.read(),"k":int(sys.argv[1]),"rerank":sys.argv[2].lower()=="true"}))' "$k" "$rerank" \
+      | curl -sS --fail-with-body localhost:8000/match/explain -H 'content-type: application/json' -d @- \
       | $PY scripts/print_match.py ;;
+  status)
+    [ -n "$2" ] && [ -n "$3" ] || { echo "usage: jf.sh status <job_id> <status>"; exit 1; }
+    curl -sS --fail-with-body -X PATCH "localhost:8000/jobs/$2/status" \
+      -H 'content-type: application/json' \
+      -d "{\"status\":\"$3\"}"
+    echo ;;
   stop)
-    [ -f /tmp/jf-api.pid ] && kill "$(cat /tmp/jf-api.pid)" 2>/dev/null; rm -f /tmp/jf-api.pid
+    if [ -f /tmp/jf-api.pid ]; then
+      kill "$(cat /tmp/jf-api.pid)" 2>/dev/null || true
+      rm -f /tmp/jf-api.pid
+    fi
     docker compose stop db ;;
-  *) sed -n '2,8p' "$0" ;;
+  *) sed -n '2,9p' "$0" ;;
 esac

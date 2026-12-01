@@ -5,6 +5,7 @@ from pathlib import Path
 
 os.environ.setdefault("EMBEDDING_PROVIDER", "fake")
 os.environ.setdefault("EMBEDDING_DIM", "512")
+os.environ.setdefault("RERANKER_PROVIDER", "none")
 os.environ.setdefault("LLM_PROVIDER", "fake")
 os.environ.setdefault("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/jobs_test")
 
