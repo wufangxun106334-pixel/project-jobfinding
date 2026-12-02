@@ -23,7 +23,7 @@ Match a CV against graduate job descriptions (JDs) with a **RAG pipeline**: idem
 | Retrieval | `BAAI/bge-m3` embeddings (`1024` dim, SiliconFlow / OpenAI-compat), Postgres + pgvector HNSW (`HNSW_EF_SEARCH`, `deadline IS NULL OR deadline >= today`, `exclude_statuses`) |
 | Reranking | SiliconFlow `/v1/rerank` (`BAAI/bge-reranker-v2-m3`, default `rerank=True`, separate `rerank_score`, graceful fallback to Stage-1; local CrossEncoder optional) |
 | Generation & Grounding | DeepSeek (`response_format=json_object`, static `<cv>` prefix caching) · Claude (`claude-sonnet-5-5`, JSON-schema constrained output) · AWS Bedrock; outputs `apply_verdict`, `hard_blockers` (verbatim `jd_quote`), `visa_sponsorship` (`visa_quote`), `ats_keyword_gaps`, `missing_skills`, reconciled against DB truth |
-| Eval & CLI | `precision@k`, `hard_blocker_precision`, `expired_leak_rate`, PyTest (`22 passed` offline suite); `scripts/jf.sh` + `scripts/print_match.py` |
+| Eval & CLI | `precision@k`, `hard_blocker_precision`, `expired_leak_rate`, PyTest (`24 passed` offline suite); `scripts/jf.sh` + `scripts/print_match.py` |
 | Ops | Docker Compose, GitHub Actions CI (offline: fake embedder + fake LLM) |
 
 ## Quickstart
@@ -44,7 +44,7 @@ Swagger UI: http://localhost:8000/docs
 python -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 docker compose up -d db
 uvicorn app.main:app --reload
-pytest -v -s                    # offline suite (fake embedder + fake LLM + real pgvector; 22 passed)
+pytest -v -s                    # offline suite (fake embedder + fake LLM + real pgvector; 24 passed)
 
 # Daily helper CLI
 scripts/jf.sh start

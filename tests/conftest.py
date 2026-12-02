@@ -26,7 +26,7 @@ def _db_available() -> bool:
 @pytest.fixture(scope="session")
 def seeded_db():
     if not _db_available():
-        pytest.skip("Postgres not reachable; run `docker compose up -d db`")
+        pytest.skip("Postgres not reachable; run `scripts/jf.sh start`")
     from app.db import connect
     from app.ingest import ingest, load_dir
 

@@ -74,6 +74,7 @@ def match(req: MatchRequest) -> MatchResponse:
         include_expired=req.include_expired,
         exclude_statuses=list(req.exclude_statuses),
         location=req.location,
+        job_ids=req.job_ids,
     )
     return MatchResponse(matches=matches)
 
@@ -87,6 +88,7 @@ def match_explain(req: MatchRequest) -> ExplainResponse:
         include_expired=req.include_expired,
         exclude_statuses=list(req.exclude_statuses),
         location=req.location,
+        job_ids=req.job_ids,
     )
     try:
         explanations = llm.explain(req.cv_text, matches)

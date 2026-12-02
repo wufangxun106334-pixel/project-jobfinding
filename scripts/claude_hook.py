@@ -1,10 +1,13 @@
 """Claude Code PostToolUse hook: keep the RAG matcher in the job-hunt loop.
 
-- A JD file under data/jds/ is written or edited  -> idempotent re-ingest only (no LLM spend).
-- A tailored CV is built with cv_template/build.sh -> match that PDF against all JDs.
+- A JD file under data/jds/ is written or edited  -> re-ingest, then score the default CV on that JD only
+  (Go / No-Go gate input: fit, verdict, hard blockers, deadline).
+- A CV is built with cv_template/build.sh -> if the body has <!--JOB: <job_id>-->, score that JD only
+  (score_after); otherwise match the PDF against all JDs.
 The result goes back to Claude as additionalContext. Never blocks: always exits 0.
 """
 import json
+import re
 import os
 import signal
 import time
@@ -100,11 +103,9 @@ def ensure_up():
         return None
     if state == "foreign":
         return "Port 8000 is occupied by another service (not jobfinding-rag-matcher)."
-    if subprocess.run(["docker", "info"], capture_output=True).returncode != 0:
-        return "Docker is not running; start Docker Desktop, then run scripts/jf.sh start."
     if state == "db_down":
         subprocess.run(
-            ["docker", "compose", "up", "-d", "db"],
+            ["brew", "services", "start", "postgresql@18"],
             cwd=PROJECT,
             capture_output=True,
             text=True,
@@ -122,27 +123,48 @@ def ensure_up():
 
 
 def built_pdf(cmd):
+    """Return (pdf, job_id) for a build.sh call; job_id comes from <!--JOB: id--> in the body."""
     try:
         toks = shlex.split(cmd)
     except ValueError:
-        return None
+        return None, None
     for i, t in enumerate(toks):
         if t.endswith("cv_template/build.sh") and i + 2 < len(toks):
-            return Path(toks[i + 2]).expanduser()
-    return None
+            body = Path(toks[i + 1]).expanduser()
+            job = None
+            try:
+                m = re.search(r"<!--\s*JOB:\s*([\w.-]+)\s*-->", body.read_text(encoding="utf-8"))
+                job = m.group(1) if m else None
+            except OSError:
+                pass
+            return Path(toks[i + 2]).expanduser(), job
+    return None, None
+
+
+def jd_id(f: Path) -> str:
+    """id from the JD front-matter, falling back to the filename stem (same rule as app.ingest)."""
+    try:
+        m = re.search(r"^id:\s*(\S+)\s*$", f.read_text(encoding="utf-8").split("\n---", 1)[0], re.M)
+        if m:
+            return m.group(1).strip("'\"")
+    except OSError:
+        pass
+    return f.stem
 
 
 def main():
     d = json.load(sys.stdin)
     tool, ti = d.get("tool_name"), d.get("tool_input", {})
-    action, pdf = None, None
+    action, pdf, job = None, None, None
     if tool in ("Write", "Edit"):
         f = Path(ti.get("file_path", ""))
         if f.suffix == ".md" and JDS in f.parents:
-            action, pdf = "ingest", None
+            action, job = "ingest", jd_id(f)
     elif tool == "Bash":
         cmd = ti.get("command", "")
-        pdf = built_pdf(cmd)
+        pdf, job = built_pdf(cmd)
+        if pdf and pdf.name.upper().startswith("CL_"):
+            return  # cover letters are linted by build.sh but never scored (scores are CV-only)
         if pdf:
             action = "match"
         elif str(JDS) in cmd and "jf.sh ingest" not in cmd:
@@ -156,8 +178,14 @@ def main():
         parts = []
         if action == "ingest":
             parts.append(run("ingest"))
+            if job and DEFAULT_CV.exists():
+                parts.append(f"GATE score_before ({DEFAULT_CV.name} on {job}) -> apply the Go / No-Go gate in AGENTS.md:\n"
+                             + run("score", job, str(DEFAULT_CV)))
         if pdf and pdf.exists():
-            parts.append(f"Match for {pdf.name}:\n" + run("match", str(pdf), "5"))
+            if job:
+                parts.append(f"score_after ({pdf.name} on {job}):\n" + run("score", job, str(pdf)))
+            else:
+                parts.append(f"Match for {pdf.name}:\n" + run("match", str(pdf), "5"))
         out = "[jobfinding hook]\n" + "\n".join(parts)
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": out[:6000]}}))
 

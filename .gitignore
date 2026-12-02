@@ -10,3 +10,6 @@ data/eval/pairs*.jsonl
 .DS_Store
 scripts/balance.py
 scripts/claude_hook.py
+data/watch/seen.json
+data/watch/email_seen.json
+data/watch/email-*.json

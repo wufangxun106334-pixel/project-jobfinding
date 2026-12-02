@@ -11,8 +11,9 @@ cd "${0:A:h}/.."
 PY=.venv/bin/python
 case "$1" in
   start)
-    docker compose up -d db
-    until docker compose exec -T db pg_isready -U postgres >/dev/null 2>&1; do sleep 1; done
+    PGB=/opt/homebrew/opt/postgresql@18/bin
+    $PGB/pg_isready -q -h localhost || brew services start postgresql@18 >/dev/null
+    until $PGB/pg_isready -q -h localhost; do sleep 1; done
     if [ -f /tmp/jf-api.pid ] && kill -0 "$(cat /tmp/jf-api.pid)" 2>/dev/null; then
       echo "API already running (pid $(cat /tmp/jf-api.pid))"
     else
@@ -64,6 +65,13 @@ T
     cv_stream "$2" | $PY -c 'import json,sys;print(json.dumps({"cv_text":sys.stdin.read(),"k":int(sys.argv[1]),"rerank":sys.argv[2].lower()=="true"}))' "$k" "$rerank" \
       | curl -sS --fail-with-body localhost:8000/match/explain -H 'content-type: application/json' -d @- \
       | $PY scripts/print_match.py ;;
+  score)
+    # jf.sh score <job_id> <cv.md|txt|pdf>  — score one JD only (gate before tailoring)
+    [ -n "$2" ] && [ -f "$3" ] || { echo "usage: jf.sh score <job_id> <cv.md|txt|pdf>"; exit 1; }
+    case "$3" in *.pdf) txt=$(pdftotext -layout "$3" -) ;; *) txt=$(cat "$3") ;; esac
+    print -r -- "$txt" | $PY -c 'import json,sys;print(json.dumps({"cv_text":sys.stdin.read(),"k":1,"rerank":False,"include_expired":True,"exclude_statuses":[],"job_ids":[sys.argv[1]]}))' "$2" \
+      | curl -sS --fail-with-body localhost:8000/match/explain -H 'content-type: application/json' -d @- \
+      | $PY scripts/print_match.py ;;
   status)
     [ -n "$2" ] && [ -n "$3" ] || { echo "usage: jf.sh status <job_id> <status>"; exit 1; }
     curl -sS --fail-with-body -X PATCH "localhost:8000/jobs/$2/status" \
@@ -75,6 +83,6 @@ T
       kill "$(cat /tmp/jf-api.pid)" 2>/dev/null || true
       rm -f /tmp/jf-api.pid
     fi
-    docker compose stop db ;;
+    ;;  # native Postgres stays up (brew services)
   *) sed -n '2,9p' "$0" ;;
 esac

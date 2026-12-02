@@ -15,6 +15,7 @@ class MatchRequest(BaseModel):
     include_expired: bool = False
     exclude_statuses: list[JobStatus] = Field(default_factory=lambda: list(DEFAULT_EXCLUDED_STATUSES))
     location: str | None = None
+    job_ids: list[str] | None = None  # score only these JDs (Go / No-Go gate)
 
 
 class JobMatch(BaseModel):

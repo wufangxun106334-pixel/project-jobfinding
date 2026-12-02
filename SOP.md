@@ -8,7 +8,7 @@ cd ~/Documents/project-jobfinding
 cp .env.example .env                     # 填 EMBEDDING_API_KEY（硅基流动，默认同时复用给 reranker）、DEEPSEEK_API_KEY
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 docker compose up -d db                  # pgvector/pgvector:pg16，同时建 jobs_test 库
-.venv/bin/pytest -q                      # 离线测试（fake embedder + fake LLM + 真 pgvector），应 22 passed
+.venv/bin/pytest -q                      # 离线测试（fake embedder + fake LLM + 真 pgvector），应 24 passed
 ```
 
 ---
@@ -78,7 +78,7 @@ SOP
    ```
 5. 推到 GitHub → Actions 跑 `test`（pgvector service container + 离线测试）和 `docker` build。
 
-**Expected**：CI 全绿（22 passed）；README 有真实基线数字。
+**Expected**：CI 全绿（24 passed）；README 有真实基线数字。
 **JD keywords**：precision@k, hard_blocker_precision, expired_leak_rate, PyTest, Docker, CI/CD, GitHub Actions
 **易错点**：`.env` 或个人脚本被提交（已加入 `.gitignore`）；测试和开发共用一个库被 `TRUNCATE`（已分 `jobs` / `jobs_test`）。
 **老爷 TODO**：完成真实 JD 基线评测并更新 README 表格。

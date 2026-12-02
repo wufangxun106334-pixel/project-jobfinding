@@ -19,6 +19,7 @@ def search(
     exclude_statuses: list[str] | None = None,
     location: str | None = None,
     today: date | None = None,
+    job_ids: list[str] | None = None,
 ) -> list[JobMatch]:
     s = get_settings()
     embedder = embedder or get_embedder()
@@ -38,6 +39,10 @@ def search(
     if location and location.strip():
         where_clauses.append("j.location ILIKE %s")
         where_params.append(f"%{location.strip()}%")
+
+    if job_ids:
+        where_clauses.append("j.id = ANY(%s)")
+        where_params.append(list(job_ids))
 
     where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
     sql = f"""
